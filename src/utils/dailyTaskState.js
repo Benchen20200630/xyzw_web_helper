@@ -171,13 +171,27 @@ export async function loadDailyTaskConfig(
   const version = response?.dataBundleVer;
   if (typeof version !== "string" || !/^[\w-]+$/.test(version))
     throw new Error("服务器未提供有效的任务配置版本");
+  // The web client reads its task configuration from the same server payload
+  // that carries the data bundle version; the CDN copy only exists for native
+  // clients and may already be pruned.
+  const bundled = response?.config;
+  if (bundled) {
+    try {
+      return validateDailyTaskConfig(bundled);
+    } catch {
+      // Fall back to the CDN copy when the bundled shape is not usable.
+    }
+  }
   if (!configsByVersion.has(version)) {
     const loading = (async () => {
       const response = await fetchConfig(
         `https://xxz-xyzw-res.hortorgames.com/data/${version}/config.json`,
         { signal: AbortSignal.timeout(30000) },
       );
-      if (!response.ok) throw new Error("官方任务配置读取失败");
+      if (!response.ok)
+        throw new Error(
+          `官方任务配置读取失败（版本 ${version}，HTTP ${response.status}）`,
+        );
       const config = await response.json();
       return validateDailyTaskConfig(config);
     })();

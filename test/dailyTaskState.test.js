@@ -201,3 +201,49 @@ test("an evicted failed config request cannot remove a newer cached request for 
   await loadDailyTaskConfig(store, "cache-race-a", fetchConfig);
   assert.equal(readsA, 2);
 });
+
+test("bundled server configuration is preferred over the CDN copy", async () => {
+  let fetches = 0;
+  const store = {
+    async sendMessageWithPromise() {
+      return { dataBundleVer: "test-bundled-config", config: officialConfig() };
+    },
+  };
+  const fetchConfig = async () => {
+    fetches++;
+    return { ok: true, json: async () => officialConfig() };
+  };
+  const config = await loadDailyTaskConfig(store, "bundled", fetchConfig);
+  assert.equal(fetches, 0);
+  assert.equal(config.tasks.length, 3);
+  assert.equal(config.dailyRewards.length, 2);
+});
+
+test("an unusable bundled payload still falls back to the CDN copy", async () => {
+  let fetches = 0;
+  const store = {
+    async sendMessageWithPromise() {
+      return { dataBundleVer: "test-bundled-invalid", config: { DailyTaskConf: {} } };
+    },
+  };
+  const fetchConfig = async () => {
+    fetches++;
+    return { ok: true, json: async () => officialConfig() };
+  };
+  const config = await loadDailyTaskConfig(store, "bundled-invalid", fetchConfig);
+  assert.equal(fetches, 1);
+  assert.equal(config.tasks.length, 3);
+});
+
+test("a failed CDN read reports the version and status code", async () => {
+  const store = {
+    async sendMessageWithPromise() {
+      return { dataBundleVer: "test-status-report" };
+    },
+  };
+  const fetchConfig = async () => ({ ok: false, status: 404, json: async () => ({}) });
+  await assert.rejects(
+    loadDailyTaskConfig(store, "status-report", fetchConfig),
+    /test-status-report.*404/,
+  );
+});
